@@ -41,12 +41,12 @@
   - Message 模型 + async OpenAI 兼容客户端 + 单轮工具调用。
   - 产出：能查 mock 笔记的 `search_notes` agent（`run_once` 一圈：请求→tool_calls→执行→再请求→答案）。
 
-- **Phase 1 · 循环（下一步）**
+- **Phase 1 · 循环** ✅ 已完成
   - 把 `run_once` 升级成真正的 `while` 循环 + `max_steps` 护栏。
   - Tool 注册表；并行执行多个 tool_calls（`asyncio.gather`）；显式构造消息字典（消灭 `model_dump` 回传隐患）。
   - 终止条件用 `tool_calls` 判断；区分 `finish_reason`（stop/length）。
 
-- **Phase 2 · 流式与事件**
+- **Phase 2 · 流式与事件** ✅ 已完成
   - token 流式；**累积拼装流式 tool_call 分片**（`delta.tool_calls[].function.arguments`）；事件总线（为前端 UI）。
 
 - **Phase 3 · 上下文与记忆**

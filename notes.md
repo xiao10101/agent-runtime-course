@@ -68,3 +68,34 @@
 - **状态历史写错**：角色顺序/`tool_call_id` 错 → API 报错；state 当"不可变、只追加"来管。
 - **成本/延迟失明**：从第一天打点 token 与耗时（`usage` 已经拿到了，先记下来）。
 - **过早过度设计**：核心循环没跑通就上多 agent / RAG / 框架。
+
+## E. Phase 1 踩坑
+
+### E1. `registry[...]` 当"未知工具"判断（死代码 + KeyError）
+- 症状：`tool = registry[call.function.name]` 后 `if tool is None:` —— 工具名不存在时，方括号取值会**先抛 `KeyError`**，`if tool is None` 永远走不到。
+- 修法：用 `registry.get(call.function.name)`，再判 `is None`，才能真正兜住"模型幻觉出不存在的工具名"。
+- 经验：`dict[...]` 在 key 缺失时抛异常，`dict.get(...)` 才返回 None ——"用 None 判空"就必须配 `.get()`。
+
+## F. Phase 2 踩坑（流式 / 事件总线）
+
+### F1. 字典 key 漏引号：`{type: "token"}`（今天崩的就是这个）
+- 症状：`KeyError: 'type'`，发生在 `ev["type"]`。
+- 原因：`type` 不加引号不是字符串 `"type"`，而是内置类 `<class 'type'>` 对象被当成 dict 的 key。于是事件变成 `{<class 'type'>: "token", ...}`，用字符串 `"type"` 去取就 KeyError。
+- 修法：`{"type": "token", "text": ...}`（key 必须是字符串字面量）。
+- 调试习惯：在 `emit` 里 `print(repr(ev))`，一眼能看到 key 是 `<class 'type'>` 而不是 `'type'`。
+
+### F2. `finish_reason` 捕获缩进错位
+- 症状：不崩，但纯文本回答时 `finish_reason` 一直是 None，`length`（截断）检测失效。
+- 原因：`if choice.finish_reason:` 被写进了 `if delta.tool_calls:` 块内部；而 `finish_reason` 通常出现在**最后一个 chunk**，那个 chunk 的 `delta` 往往是空（没有 tool_calls），于是永远进不去。
+- 修法：把 `if choice.finish_reason: finish_reason = choice.finish_reason` 提到 `for chunk` 循环体**顶层**，每个 chunk 都检查。
+
+### F3. 分层被打破：`stream_step` 放进了 `llm.py`
+- 说明：`stream_step` 既做"chunk 累积"又发业务事件，本质是 runtime 逻辑，却写进了"要笨"的 `llm.py`。能跑，但破坏分层。
+- 建议：以后挪回 `runtime.py`；`llm.py` 只保留 `stream_chat`（纯产 chunk）。
+
+### F4. 流式通用坑（回顾）
+- 逐 chunk `json.loads(arguments)` 必崩 → 必须累积到结束再解析。
+- 多工具调用要按 `index` 分桶，别串成一坨。
+- `id`/`function.name` 只在首个 chunk 出现一次，用 `if tc.id:` / `if tc.function and tc.function.name:` 守卫，别覆盖成 None。
+- `stream_options={"include_usage": True}` 后的收尾 chunk `choices` 为空 → `if not chunk.choices: continue`。
+- 流式组装出的 `tool_calls` 是 **dict**（`call["function"]["name"]`），不是 SDK 对象（`.function.name`），执行工具时别混用。

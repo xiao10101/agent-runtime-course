@@ -1,5 +1,5 @@
 import asyncio
-from agent.runtime import run
+from agent.runtime import run_stream, emit
 from agent.tools import search_tool
 
 async def _run() -> None:
@@ -8,7 +8,7 @@ async def _run() -> None:
         {"role": "user", "content": "部署和会议分别是什么？"},
     ]
 
-    answer = await run(messages, [search_tool])
+    answer = await run_stream(messages, [search_tool], emit)
     print("\n=== 最终回答 ===")
     print(answer)
 
